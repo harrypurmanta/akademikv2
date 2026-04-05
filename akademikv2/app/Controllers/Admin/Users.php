@@ -1,0 +1,774 @@
+<?php
+namespace App\Controllers\Admin;
+use App\Controllers\BaseController;
+use App\Models\Usersmodel;
+use App\Models\Soalmodel;
+use TCPDF;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+
+class Users extends BaseController
+{
+    protected $usersmodel;
+    protected $soalmodel;
+    protected $session;
+    public function __construct()
+	{
+		$this->session = \Config\Services::session();
+        $this->usersmodel = new Usersmodel();
+        $this->soalmodel = new Soalmodel();
+        
+	}
+
+    public function index() {
+        if ($this->session->get("user_nm") == "") {
+			return redirect('/');
+		} else {
+            $data = [
+                'users' => $this->usersmodel->getbynormal()->getResult()
+            ];
+            return view('admin/users',$data);
+        } 
+    }
+
+    public function getBillingItem()
+    {
+        $user_id = $this->request->getPost('user_id');
+
+        // semua item (untuk ditampilkan)
+        $data['billing'] = $this->usersmodel->billingItem()->getResult();
+
+        // item milik user
+        $selected = $this->usersmodel->getBillingByUser($user_id)->getResultArray();
+
+        // ambil hanya item_id saja
+        $data['selected_ids'] = array_column($selected, 'item_id');
+
+        $data['user_id'] = $user_id;
+
+        return view('admin/users/modal_billing', $data);
+    }
+
+    public function simpanBilling()
+    {
+        $db = \Config\Database::connect();
+
+        $user_id = $this->request->getPost('user_id');
+        $items   = $this->request->getPost('item_id'); // array
+
+        // ✅ 1. Hapus semua data lama (hard delete)
+        $db->table('billing_item')
+            ->where('user_id', $user_id)
+            ->delete();
+
+        // ✅ 2. Insert ulang data baru
+        if (!empty($items)) {
+
+            $dataInsert = [];
+
+            foreach ($items as $item) {
+                $dataInsert[] = [
+                    'user_id'   => $user_id,
+                    'item_id'   => $item,
+                    'status_cd' => 'normal'
+                ];
+            }
+
+            $db->table('billing_item')->insertBatch($dataInsert);
+        }
+
+        return $this->response->setJSON([
+            'status' => 'success'
+        ]);
+    }
+
+    public function resetmateri() {
+        $request = \Config\Services::request();
+        $user_id = $request->uri->getSegment(4);
+        $data = [
+            'materi' => $this->soalmodel->getjawAllJMateri()->getResult(),
+            // 'ps' => $this->soalmodel->get()->getResult(),
+        ];
+        return view('admin/resetmateri',$data);
+    }
+
+    public function resetrespon() {
+        $materi_id = $this->request->getPost("materi_id");
+        $level_id = $this->request->getPost("level_id");
+        $user_id = $this->request->getPost("user_id");
+
+        if ($level_id == "semua") {
+            $data = [
+                "status_cd" => "nullified"
+            ];
+            $reset = $this->soalmodel->resetsemua($materi_id,$data,$user_id);
+        } else {
+            $data = [
+                "status_cd" => "nullified"
+            ];
+            $reset = $this->soalmodel->resetbylevel($materi_id,$level_id,$data,$user_id);
+        }
+        echo json_encode($reset);
+    }
+
+    public function tambahuser() {
+        $ret = "<div class='card'>
+                <div class='card-body'>
+                <div class='row'>
+                <div class='col-sm-12'>
+                <div class='form-group'>
+                    <div class='card-body'>
+                    <div class='form-group row'>
+                        <label for='person_nm' class='col-sm-2 col-form-label'>Nama</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='person_nm' name='person_nm'>
+                        </div>
+                        <label for='satuan' class='col-sm-2 col-form-label'>Satuan</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='satuan' name='satuan'>
+                        </div>
+                    </div>
+                    <div class='form-group row'>
+                        <label for='birth_place' class='col-sm-2 col-form-label'>Tempat Lahir</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='birth_place' name='birth_place'>
+                        </div>
+                        <label for='birth_dttm' class='col-sm-2 col-form-label'>Tanggal Lahir</label>
+                        <div class='col-4'>
+                        <input type='date' class='form-control' id='birth_dttm' name='birth_dttm'>
+                        </div>
+                    </div>
+
+                    <div class='form-group row'>
+                        <label for='birth_place' class='col-sm-2 col-form-label'>Jenis Kelamin</label>
+                        <div class='col-4'>
+                        <select class='form-control' id='gender_cd' name='gender_cd'>
+                        <option value='l'>Laki-laki</option>
+                        <option value='m'>Perempuan</option>
+                        </select>
+                        </div>
+                        <label for='cellphone' class='col-sm-2 col-form-label'>No. HP</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='cellphone' name='cellphone'>
+                        </div>
+                    </div>
+
+                    <div class='form-group row'>
+                        <label for='user_nm' class='col-sm-2 col-form-label'>Username</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='user_nm' name='user_nm'>
+                        </div>
+                        <label for='addr_txt' class='col-sm-2 col-form-label'>Alamat</label>
+                        <div class='col-4'>
+                        <textarea class='form-control' id='addr_txt' name='addr_txt'></textarea>
+                        </div>
+                    </div>
+
+                    <div class='form-group row'>
+                        <label for='user_group' class='col-sm-2 col-form-label'>Level User</label>
+                        <div class='col-4'>
+                        <select class='form-control' id='user_group' name='user_group'>
+                        <option value='siswa'>Siswa</option>
+                        <option value='admin'>Admin</option>
+                        </select>
+                        </div>
+                    
+                    </div>
+
+                    </div>
+                    <div class='card-footer'>
+                    <button onclick='simpanuser()' type='button' class='btn btn-info'>Simpan</button>
+                    <button type='button' class='btn btn-default float-right' data-dismiss='modal' aria-label='Close'>Cancel</button>
+                    </div>";
+                    
+        $ret .= "</div>
+                </div>
+                </div>
+                </div>
+                </div>";
+
+        return $ret;
+    }
+
+    public function simpanuser() {
+        $person_nm = $this->request->getPost("person_nm");
+        $satuan = $this->request->getPost("satuan");
+        $birth_place = $this->request->getPost("birth_place");
+        $birth_dttm = $this->request->getPost("birth_dttm");
+        $cellphone = $this->request->getPost("cellphone");
+        $addr_txt = $this->request->getPost("addr_txt");
+        $user_nm = $this->request->getPost("user_nm");
+        $gender_cd = $this->request->getPost("gender_cd");
+        $user_group = $this->request->getPost("user_group");
+        $data = [
+            "person_nm" => $person_nm,
+            "satuan" => $satuan,
+            "birth_place" => $birth_place,
+            "birth_dttm" => $birth_dttm,
+            "cellphone" => $cellphone,
+            "addr_txt" => $addr_txt,
+            "gender_cd" => $gender_cd,
+            'status_cd' => 'normal'
+        ];
+        $person_id = $this->usersmodel->simpanperson($data);
+        $pwd = md5($cellphone);
+        $data = [
+            "user_nm" => $user_nm,
+            "pwd0" => $pwd,
+            "user_group" => $user_group,
+            "person_id" => $person_id,
+            'status_cd' => 'normal'
+        ];
+        $user_id = $this->usersmodel->simpanuser($data);
+        echo json_encode(array("person_id"=>$person_id,"user_id"=>$user_id));
+    }
+
+    public function edituser() {
+        $person_id = $this->request->getPost("person_id");
+        $res = $this->usersmodel->getbyId($person_id)->getResult();
+        $dates = date("Y-m-d",strtotime($res[0]->birth_dttm));
+        $ret = "<div class='card'>
+                <div class='card-body'>
+                <div class='row'>
+                <div class='col-sm-12'>
+                <div class='form-group'>
+                    <div class='card-body'>
+                    <div class='form-group row'>
+                        <label for='person_nm' class='col-sm-2 col-form-label'>Nama</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='person_nm' name='person_nm' value='".$res[0]->person_nm."'>
+                        </div>
+                        <label for='satuan' class='col-sm-2 col-form-label'>Satuan</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='satuan' name='satuan' value='".$res[0]->satuan."'>
+                        </div>
+                    </div>
+                    <div class='form-group row'>
+                        <label for='birth_place' class='col-sm-2 col-form-label'>Tempat Lahir</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='birth_place' name='birth_place' value='".$res[0]->birth_place."'>
+                        </div>
+                        <label for='birth_dttm' class='col-sm-2 col-form-label'>Tanggal Lahir</label>
+                        <div class='col-4'>
+                        <input type='date' class='form-control' id='birth_dttm' name='birth_dttm' value='".$dates."'>
+                        </div>
+                    </div>
+
+                    <div class='form-group row'>
+                        <label for='birth_place' class='col-sm-2 col-form-label'>Jenis Kelamin</label>
+                        <div class='col-4'>
+                        <select class='form-control' id='gender_cd' name='gender_cd'>
+                        <option value='l' ".($res[0]->gender_cd=="l"?"selected":"").">Laki-laki</option>
+                        <option value='m' ".($res[0]->gender_cd=="m"?"selected":"").">Perempuan</option>
+                        </select>
+                        </div>
+                        <label for='cellphone' class='col-sm-2 col-form-label'>No. HP</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='cellphone' name='cellphone' value='".$res[0]->cellphone."'>
+                        </div>
+                    </div>
+
+                    <div class='form-group row'>
+                        <label for='user_nm' class='col-sm-2 col-form-label'>Username</label>
+                        <div class='col-4'>
+                        <input type='text' class='form-control' id='user_nm' name='user_nm' value='".$res[0]->user_nm."'>
+                        </div>
+                        <label for='addr_txt' class='col-sm-2 col-form-label'>Alamat</label>
+                        <div class='col-4'>
+                        <textarea class='form-control' id='addr_txt' name='addr_txt'>".$res[0]->addr_txt."</textarea>
+                        </div>
+                    </div>
+
+                    <div class='form-group row'>
+                        <label for='user_group' class='col-sm-2 col-form-label'>Level User</label>
+                        <div class='col-4'>
+                        <select class='form-control' id='user_group' name='user_group'>
+                        <option value='siswa' ".($res[0]->user_group=="siswa"?"selected":"").">Siswa</option>
+                        <option value='admin' ".($res[0]->user_group=="admin"?"selected":"").">Admin</option>
+                        </select>
+                        </div>
+                    </div>
+
+                    </div>
+                    <div class='card-footer'>
+                    <button onclick='updateuser(".$res[0]->person_id.")' type='button' class='btn btn-info'>Simpan</button>
+                    <button type='button' class='btn btn-default float-right' data-dismiss='modal' aria-label='Close'>Cancel</button>
+                    </div>";
+                    
+        $ret .= "</div>
+                </div>
+                </div>
+                </div>
+                </div>";
+
+                echo json_encode($ret);
+    }
+
+    public function updateuser() {
+        $person_id = $this->request->getPost("person_id");
+        $person_nm = $this->request->getPost("person_nm");
+        $satuan = $this->request->getPost("satuan");
+        $birth_place = $this->request->getPost("birth_place");
+        $birth_dttm = $this->request->getPost("birth_dttm");
+        $cellphone = $this->request->getPost("cellphone");
+        $addr_txt = $this->request->getPost("addr_txt");
+        $user_nm = $this->request->getPost("user_nm");
+        $gender_cd = $this->request->getPost("gender_cd");
+        $user_group = $this->request->getPost("user_group");
+        $data = [
+            "person_nm" => $person_nm,
+            "satuan" => $satuan,
+            "birth_place" => $birth_place,
+            "birth_dttm" => $birth_dttm,
+            "cellphone" => $cellphone,
+            "addr_txt" => $addr_txt,
+            "gender_cd" => $gender_cd,
+            'status_cd' => 'normal'
+        ];
+        $person_id = $this->usersmodel->updateperson($person_id,$data);
+        $pwd = md5($cellphone);
+        $data = [
+            "user_nm" => $user_nm,
+            "pwd0" => $pwd,
+            "user_group" => $user_group,
+            "person_id" => $person_id,
+            'status_cd' => 'normal'
+        ];
+        $user_id = $this->usersmodel->updateuser($person_id,$data);
+        echo json_encode(array("person_id"=>$person_id,"user_id"=>$user_id));
+    }
+
+    public function hapususer() {
+        $person_id = $this->request->getPost('person_id');
+        $data = [
+            'status_cd' => 'nullified'
+        ];
+        $this->usersmodel->hapususer($person_id,$data);
+        // echo json_encode(array("soal_id"=>$soal_id,"group_nm"=>$group[0]->group_nm));
+        echo json_encode("sukses");
+    }
+
+    public function hasilexcel() {
+        if ($this->session->get("user_nm") == "") {
+			return redirect('/');
+		}
+        $user_id = $this->request->getUri()->getSegment(4);
+        $materi = $this->request->getUri()->getSegment(5);
+        $res = $this->soalmodel->getPasshandSkor($user_id,"",$materi)->getResult();
+        $reskep = $this->soalmodel->getKepribadianSkor($user_id,"",$materi)->getResult();
+        $fileName = $user_id."_laporan_".$materi.".xlsx"; 
+		$spreadsheet = new Spreadsheet();
+		$sheet = $spreadsheet->getActiveSheet();
+        $columnPasshand = "A";
+        $columnkecerdasan = "7";
+        $columnkepribadian = "A";
+        $sheet->setCellValue("A" . "1", "PASSHAND");
+        foreach ($res as $val) {
+			$sheet->setCellValue($columnPasshand . "2", $val->no_soal_respon);
+            $sheet->setCellValue($columnPasshand . "3", $val->pilihan_respon);
+			$columnPasshand++;
+		}
+
+        $resSoalKec = $this->soalmodel->resSoalKec(2,$materi)->getResult();
+
+        $sheet->setCellValue("A" . "5", "KECERDASAN");
+        $sheet->setCellValue("A" . "6", "SOAL");
+        $sheet->setCellValue("B" . "6", "JAWABAN");
+        $sheet->setCellValue("G" . "6", "KUNCI");
+        $sheet->setCellValue("H" . "6", "HASIL");
+        foreach ($resSoalKec as $sl) {
+			$sheet->setCellValue("A" . $columnkecerdasan, $sl->no_soal.". ". $sl->soal_nm);
+            $resjawaban = $this->soalmodel->getJawabanBysoalId($sl->soal_id)->getResult();
+            $clm = "B";
+            foreach ($resjawaban as $jwb) {
+                $getResponexcel = $this->soalmodel->getResponexcel($sl->soal_id,$jwb->jawaban_id,$user_id,$materi)->getResult();
+                if (count($getResponexcel)>0) {
+                    if ($getResponexcel[0]->pilihan_nm == $jwb->pilihan_nm) {
+                        $sheet->setCellValue($clm . $columnkecerdasan, $jwb->pilihan_nm.". ". $jwb->jawaban_nm);
+                        $sheet->getStyle($clm . $columnkecerdasan)->getFont()->setBold(true);
+                    } else {
+                        $sheet->setCellValue($clm . $columnkecerdasan, $jwb->pilihan_nm.". ". $jwb->jawaban_nm);
+                    }
+
+                    if ($getResponexcel[0]->pilihan_nm == $sl->kunci) {
+                        $hasilx = "BENAR";
+                    } else {
+                        $hasilx = "SALAH";
+                    }
+                    
+                } else {
+                    $sheet->setCellValue($clm . $columnkecerdasan, $jwb->pilihan_nm.". ". $jwb->jawaban_nm);
+                }
+                $clm++;
+            }
+
+			
+			$sheet->setCellValue("G" . $columnkecerdasan, $sl->kunci);
+			$sheet->setCellValue("H" . $columnkecerdasan, $hasilx);
+			$columnkecerdasan++;
+		}
+
+        $columnkecerdasan = $columnkecerdasan + 2;
+        $columnkecerdasanx = $columnkecerdasan + 1;
+        $resSoalKecx = $this->soalmodel->resSoalKec(3,$materi)->getResult();
+
+        $sheet->setCellValue("A" . $columnkecerdasan, "KEPRIBADIAN");
+        $sheet->setCellValue("A" . $columnkecerdasanx, "SOAL");
+        $sheet->setCellValue("B" . $columnkecerdasanx, "JAWABAN");
+        $sheet->setCellValue("G" . $columnkecerdasanx, "KUNCI");
+        $sheet->setCellValue("H" . $columnkecerdasanx, "HASIL");
+        foreach ($resSoalKecx as $slx) {
+			$sheet->setCellValue("A" . $columnkecerdasanx, $slx->no_soal.". ". $slx->soal_nm);
+            $resjawabanx = $this->soalmodel->getJawabanBysoalId($slx->soal_id)->getResult();
+            $clm = "B";
+            foreach ($resjawabanx as $jwbx) {
+                $getResponexcelx = $this->soalmodel->getResponexcelx($slx->soal_id,$jwbx->jawaban_id,$user_id,$materi)->getResult();
+                if (count($getResponexcelx)>0) {
+                    if ($getResponexcelx[0]->pilihan_nm == $jwbx->pilihan_nm) {
+                        $sheet->setCellValue($clm . $columnkecerdasanx, $jwbx->pilihan_nm.". ". $jwbx->jawaban_nm);
+                        $sheet->getStyle($clm . $columnkecerdasanx)->getFont()->setBold(true);
+                    } else {
+                        $sheet->setCellValue($clm . $columnkecerdasanx, $jwbx->pilihan_nm.". ". $jwbx->jawaban_nm);
+                    }
+
+                    if ($getResponexcelx[0]->pilihan_nm == $slx->kunci) {
+                        $hasilxx = "BENAR";
+                    } else {
+                        $hasilxx = "SALAH";
+                    }
+                    
+                } else {
+                    $sheet->setCellValue($clm . $columnkecerdasanx, $jwbx->pilihan_nm.". ". $jwbx->jawaban_nm);
+                }
+                $clm++;
+            }
+
+			
+			$sheet->setCellValue("G" . $columnkecerdasanx, $slx->kunci);
+			$sheet->setCellValue("H" . $columnkecerdasanx, $hasilxx);
+			$columnkecerdasanx++;
+		}
+
+        
+		$writer = new Xlsx($spreadsheet);
+		$filepath = $fileName;
+		$writer->save($filepath);
+ 
+		header("Content-Type: application/vnd.ms-excel");
+		header('Content-Disposition: attachment; filename="' . basename($filepath) . '"');
+		header('Expires: 0');
+		header('Cache-Control: must-revalidate');
+		header('Pragma: public');
+		header('Content-Length: ' . filesize($filepath));
+		flush();
+		readfile($filepath);
+		exit;
+    }
+
+
+    public function hasilpdf() {
+        $user_id = $this->request->getUri()->getSegment(4);
+        $materi_id = $this->request->getUri()->getSegment(5);
+        $level_id = $this->request->getUri()->getSegment(6);
+        $benar = 0;
+        $salah = 0;
+        $nilai = 0;
+        $soal = "";
+        $mhs = $this->usersmodel->getbyUserId($user_id)->getResult();
+        $getRespon = $this->soalmodel->getResponUntukHasil($materi_id,$level_id,$user_id)->getResult();
+        if (count($getRespon)>0) {
+            foreach ($getRespon as $key) {
+                // $soal_terjawab = $soal_terjawab + 1;
+                if ($key->pilihan_nm == $key->kunci) {
+                    $benar = $benar + 1;
+                } else {
+                    $salah = $salah + 1;
+                    $soal .= "<div style=''>
+                                        <label><b>Soal No. ".$key->soal_no."</b></label><br>
+                                        <label><b>Pertanyaan :</b></label><br>
+                                        <label style='font-size:16px;'>".$key->soal_nm."</label><br><br>
+                                        
+                                        <label><b>Pilihan anda :</b> <span style='font-size:16px;'>".$key->pilihan_nm."</span></label><br><br>
+                                        
+                                        <label><b>Pembahasan :</b></label><br>
+                                        <label style='font-size:16px;'>".$key->pembahasan_nm."</label><br><br>
+                                        <label><b>Kunci Jawaban :</b> <span style='font-size:16px;'>".$key->kunci."</span></label><br> <hr>
+                                    </div>
+                              ";
+                }
+            }
+            $nilai = $benar * 2;
+            
+        } else {
+            
+        }
+
+        $ret = "<div>
+                        <div style=\"width:100%;text-align:center;color:#000000;\">
+                            <h1>".$mhs[0]->person_nm."</h1>
+                            <h1>".$getRespon[0]->materi_nm." - ".$getRespon[0]->level_nm."</h1>
+                            <h1>$nilai</h1>
+                        </div>
+                        <div>
+                        <table style=\"table-layout:fixed;color:#000000;\">
+                        <tbody>
+                        <tr style=\"font-size:15px;border-bottom:1px solid black;\"><td width=\"150\">Jawaban Benar</td><td width=\"20\" colspan=\"2\" style=\"text-align:center;\">:</td><td width=\"50\" style=\"text-align:center;\"><label>$benar</label></td></tr>
+                        
+                        <tr style=\"font-size:15px;border-bottom:1px solid black;height: 50px;\"><td>Jawaban Salah</td><td width=\"20\" style=\"text-align:center;\">:</td><td width=\"50\" style=\"text-align:center;\"><label>$salah</label></td></tr>
+                        
+                        </tbody>
+                        </table>
+                        </div><hr>";
+
+            // $ret .= "";
+           $ret .= "<div>
+                        $soal
+                    </div>";
+            $ret .= "</div>";
+
+        $filename = $mhs[0]->person_nm."_".$getRespon[0]->materi_nm."_".$getRespon[0]->level_nm.".pdf";
+        $html = view('admin/hasilpdf',[
+			'ret'=> $ret
+		]);
+
+        $pdf = new TCPDF('P', PDF_UNIT, 'A4', true, 'UTF-8', false);
+        $pdf->SetCreator(PDF_CREATOR);
+		$pdf->SetAuthor('Bintang Timur Prestasi');
+		$pdf->SetTitle('Hasil Tes');
+		$pdf->SetSubject('Hasil Tes');
+        $pdf->setPrintHeader(false);
+		$pdf->setPrintFooter(false);
+        $pdf->addPage();
+
+        // output the HTML content
+        // $pdf->IncludeJS($js);
+		$pdf->writeHTML($html, true, false, true, false, '');
+        // $pdf->IncludeJS($js);
+		//line ini penting
+		$this->response->setContentType('application/pdf');
+		//Close and output PDF document
+		$pdf->Output($filename, 'I');
+    }
+
+    public function hasilpdfDownload() {
+        $user_id = $this->request->getUri()->getSegment(4);
+        $materi_id = $this->request->getUri()->getSegment(5);
+        $level_id = $this->request->getUri()->getSegment(6);
+        $benar = 0;
+        $salah = 0;
+        $nilai = 0;
+        $soal = "";
+        $mhs = $this->usersmodel->getbyUserId($user_id)->getResult();
+        $getRespon = $this->soalmodel->getResponUntukHasil($materi_id,$level_id,$user_id)->getResult();
+        if (count($getRespon)>0) {
+            foreach ($getRespon as $key) {
+                // $soal_terjawab = $soal_terjawab + 1;
+                if ($key->pilihan_nm == $key->kunci) {
+                    $benar = $benar + 1;
+                } else {
+                    $salah = $salah + 1;
+                    $soal .= "<div style=''>
+                                        <label><b>Soal No. ".$key->soal_no."</b></label><br>
+                                        <label><b>Pertanyaan :</b></label><br>
+                                        <label style='font-size:16px;'>".$key->soal_nm."</label><br><br>
+                                        
+                                        <label><b>Pilihan anda :</b> <span style='font-size:16px;'>".$key->pilihan_nm."</span></label><br><br>
+                                        
+                                        <label><b>Pembahasan :</b></label><br>
+                                        <label style='font-size:16px;'>".$key->pembahasan_nm."</label><br><br>
+                                        <label><b>Kunci Jawaban :</b> <span style='font-size:16px;'>".$key->kunci."</span></label><br> <hr>
+                                    </div>
+                              ";
+                }
+            }
+            $nilai = $benar * 2;
+            
+        } else {
+            
+        }
+
+        $ret = "<div>
+                        <div style=\"width:100%;text-align:center;color:#000000;\">
+                            <h1>".$mhs[0]->person_nm."</h1>
+                            <h1>".$getRespon[0]->materi_nm." - ".$getRespon[0]->level_nm."</h1>
+                            <h1>$nilai</h1>
+                        </div>
+                        <div>
+                        <table style=\"table-layout:fixed;color:#000000;\">
+                        <tbody>
+                        <tr style=\"font-size:15px;border-bottom:1px solid black;\"><td width=\"150\">Jawaban Benar</td><td width=\"20\" colspan=\"2\" style=\"text-align:center;\">:</td><td width=\"50\" style=\"text-align:center;\"><label>$benar</label></td></tr>
+                        
+                        <tr style=\"font-size:15px;border-bottom:1px solid black;height: 50px;\"><td>Jawaban Salah</td><td width=\"20\" style=\"text-align:center;\">:</td><td width=\"50\" style=\"text-align:center;\"><label>$salah</label></td></tr>
+                        
+                        </tbody>
+                        </table>
+                        </div><hr>";
+
+            // $ret .= "";
+           $ret .= "<div>
+                        $soal
+                    </div>";
+            $ret .= "</div>";
+
+        $filename = $mhs[0]->person_nm."_".$getRespon[0]->materi_nm."_".$getRespon[0]->level_nm.".pdf";
+        $html = view('admin/hasilpdf',[
+			'ret'=> $ret
+		]);
+
+        $pdf = new TCPDF('P', PDF_UNIT, 'A4', true, 'UTF-8', false);
+        $pdf->SetCreator(PDF_CREATOR);
+		$pdf->SetAuthor('Bintang Timur Prestasi');
+		$pdf->SetTitle('Hasil Tes');
+		$pdf->SetSubject('Hasil Tes');
+        $pdf->setPrintHeader(false);
+		$pdf->setPrintFooter(false);
+        $pdf->addPage();
+
+        // output the HTML content
+        // $pdf->IncludeJS($js);
+		$pdf->writeHTML($html, true, false, true, false, '');
+        // $pdf->IncludeJS($js);
+		//line ini penting
+		$this->response->setContentType('application/pdf');
+		//Close and output PDF document
+		$pdf->Output("C:\\xampp\\htdocs\\akademik\\writable\\upload\\".$filename, 'F');
+    }
+
+    public function hasilweb() {
+        $request = \Config\Services::request();
+        $user_id = $request->uri->getSegment(4);
+        $materi_id = $request->uri->getSegment(5);
+        $level_id = $request->uri->getSegment(6);
+        $benar = 0;
+        $salah = 0;
+        $nilai = 0;
+        $getRespon = $this->soalmodel->getRespon($materi_id,$level_id,$user_id)->getResult();
+        if (count($getRespon)>0) {
+            foreach ($getRespon as $key) {
+                // $soal_terjawab = $soal_terjawab + 1;
+                if ($key->pilihan_nm == $key->kunci) {
+                    $benar = $benar + 1;
+                } else {
+                    $salah = $salah + 1;
+                }
+            }
+            $nilai = $benar * 2;
+            $data = [
+                "nilai" => $nilai,
+                "benar" => $benar,
+                "salah" => $salah
+            ];
+        } else {
+            $data = [
+                "nilai" => $nilai,
+                "benar" => $benar,
+                "salah" => $salah
+            ];
+        }
+        
+        return view('admin/hasilweb',$data);
+    }
+
+    public function hasillatihan() {
+        $user_id = $this->request->getUri()->getSegment(4);
+        $materi = $this->request->getUri()->getSegment(5);
+        $benar_sk  = 0;
+        $salah_sk  = 0;
+        $persen_sk = 0;
+        $ttl_benar_sk = 0;
+
+            $resuser = $this->usersmodel->getbyUserId($user_id)->getResult();
+            $responlatihan = $this->soalmodel->getResponLatihan($user_id)->getResult();
+            $skused = "";
+            if (count($responlatihan)>0) {
+                foreach ($responlatihan as $lat) {
+                    $used = $lat->used;
+                    $skused .= "<div style='display:inline-block;border:1px solid black;margin:10px;width: 90px;text-align: center;border-radius:10px;background-color: deepskyblue;cursor:pointer;.'><a target='_blank' href='".base_url()."/admin/users/hasilused/$user_id/$materi/$used' id='dv_used_${used}' style='width: 100%;height:100%;cursor:pointer;color:#000000;'><label for='dv_used_${used}' style='font-size:50px;cursor:pointer;'>".$lat->used."</label><label style='cursor:pointer;' for='dv_used_${used}' style='font-size:14px;'>".$lat->used_dttm."</label></a></div>";
+                }
+            } else {
+                $skused = "";
+            }
+            
+            $ret = "<div>
+                        <div style=\"width:100%;height: 100%;text-align:center;color:#000000;\">
+                            <h1>".$resuser[0]->person_nm."</h1>
+                        </div>
+                        <div>
+
+                        </div>";
+            $ret .= $skused;
+            // $date_tes = date('d F Y', strtotime($date_tes));
+            
+            $ret .= "</div>";
+          
+
+            $data = [
+                'ret' => $ret
+            ];
+            return view('admin/hasillatihan',$data);
+    }
+
+    public function hasilused() {
+        $user_id = $this->request->getUri()->getSegment(4);
+        $materi = $this->request->getUri()->getSegment(5);
+        $used = $this->request->getUri()->getSegment(6);
+
+        $ret = "<div class='col-lg-12' style='color:#000000;'>
+                        <a href='".base_url()."'><button class='btn btn-primary'>Menu Utama</button></a>
+                            <div style='width:100%;text-align:center;'>
+                                <p style='margin:10px;font-size:18px;'>Nilai yang tampil merupakan hasil dari jumlah soal yang terjawab, dan bukan merupakan bobot penilaian seperti saat tes sesungguhnya.</p>
+                                <div style='background-color: #007bff;border-radius:10px;'><h2 style='margin:10px;color:white;'>HASIL PENILAIAN</h2></div>
+                            </div>
+                            <div style='width:100%;text-align:center;'>
+                                <ul style='list-style-type: none;'>";
+                                $kolom_nm = [];
+                                $soal_terjawab_chart = [];
+                                $jawaban_benar_chart = [];
+                                $klm = $this->soalmodel->getKolomSoal()->getResult();
+                                foreach ($klm as $key) {
+                                $kolom_nm[] = $key->kolom_nm;
+                                $benar = 0;
+                                $salah = 0;
+                                $soal_terjawab = 0;
+                                    $res_responSK = $this->soalmodel->getResponSKLatihan($user_id,$used,$key->kolom_id,$materi)->getResult();
+                                    if (count($res_responSK)>0) {
+                                        $soal_terjawab = count($res_responSK);
+                                        foreach ($res_responSK as $rSK) {
+                                            // $soal_terjawab = $soal_terjawab + 1;
+                                            if ($rSK->pilihan_respon == $rSK->kunci) {
+                                                $benar = $benar + 1;
+                                            } else {
+                                                $salah = $salah + 1;
+                                            }
+                                            
+                                        }
+                                    } else {
+                                        $soal_terjawab = $soal_terjawab;
+                                    }
+                                    $soal_terjawab_chart[] =  $soal_terjawab;
+                                    $jawaban_benar_chart[] = $benar;
+                                    $ret .= "<li>".$key->kolom_nm." : <label>[$soal_terjawab soal terjawab]</label> - <label>$benar</label> benar | <label>$salah</label> salah</li>";
+                                }
+                                "</ul>
+                            </div>";
+                $ret .= "<div class='card'>
+                            <div class='card-body'>
+                            <div class='chart'>
+                                <canvas id='barChart' style='min-height: 350px; height: 350px; max-height: 350px; max-width: 100%;'></canvas>
+                            </div>
+                            </div>
+                        </div>";
+                $ret .= "</div>";
+
+                $data = [
+                    'ret' => $ret,
+                    'kolom_nm' => $kolom_nm,
+                    'jawaban_benar_chart' => $jawaban_benar_chart,
+                    'soal_terjawab_chart' => $soal_terjawab_chart
+                ];
+                return view('admin/hasilweb',$data);
+    }
+
+
+    
+}

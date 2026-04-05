@@ -1,0 +1,31 @@
+# === CI4 System ===
+akademikv2/writable/*
+!/writable/.gitkeep
+
+# === Environment ===
+.env
+video
+akademikv2/app/Config/App.php
+# === Composer ===
+akademikv2/vendor/
+
+# === Cache & Logs ===
+akademikv2/writable/cache/*
+akademikv2/writable/logs/*
+akademikv2/writable/debugbar/*
+akademikv2/writable/session/*
+akademikv2/writable/uploads/*
+
+# === User Uploads (optional) ===
+akademikv2/public/uploads/*
+!/public/uploads/.gitkeep
+
+# === OS & Editor ===
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# === Test & Temp ===
+*.log
+*.tmp
